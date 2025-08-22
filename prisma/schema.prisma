@@ -1,0 +1,176 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgres"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      Role     @default(VIEWER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // relasi
+  staff     Staff?
+  
+  @@map("users")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  VIEWER
+}
+
+model Event {
+  id        String   @id @default(cuid())
+  code      String   @unique // e.g. "ASC2025"
+  name      String
+  description String?
+  startsAt  DateTime
+  endsAt    DateTime
+  venue     String?
+  logo      String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  sessions  Session[]
+  tickets   Ticket[]
+  staff     Staff[]
+  
+  @@map("events")
+}
+
+model Session { // cabang/waktu
+  id        String   @id @default(cuid())
+  eventId   String
+  name      String   // Futsal, Badminton, dll.
+  startsAt  DateTime
+  endsAt    DateTime
+  location  String?
+  capacity  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  scans     Scan[]
+  
+  @@map("sessions")
+}
+
+model Participant {
+  id        String   @id @default(cuid())
+  fullName  String
+  email     String?
+  phone     String?
+  division  String?  // departemen/divisi
+  team      String?  // tim olahraga
+  category  String?  // Peserta/Official/Panitia/Tamu
+  photoUrl  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  tickets   Ticket[]
+  
+  @@map("participants")
+}
+
+model Ticket {
+  id           String        @id @default(cuid())
+  eventId      String
+  participantId String
+  code         String        @unique // untuk QR static
+  status       TicketStatus  @default(ISSUED)
+  dynamicKey   String?       // untuk QR dynamic (rotating secret)
+  issuedAt     DateTime      @default(now())
+  revokedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  participant  Participant   @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  scans        Scan[]
+  
+  @@map("tickets")
+}
+
+enum TicketStatus { 
+  ISSUED 
+  REVOKED 
+  USED 
+}
+
+model Device { // perangkat petugas
+  id        String   @id @default(cuid())
+  name      String
+  type      String?  // mobile, tablet, desktop
+  assignedTo String? // userId petugas
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  scans     Scan[]
+  
+  @@map("devices")
+}
+
+model Staff { // petugas event
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  eventId   String
+  position  String?  // posisi/jabatan
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  scans     Scan[]
+  
+  @@map("staff")
+}
+
+model Scan { // log scan gate/sesi
+  id           String     @id @default(cuid())
+  ticketId     String
+  sessionId    String?    // null = gate-level scan (venue)
+  type         ScanType   @default(CHECKIN)
+  source       ScanSource @default(QR)
+  deviceId     String?
+  staffUserId  String?
+  timestamp    DateTime   @default(now()) @map("ts")
+  valid        Boolean    @default(true)
+  reason       String?    // duplicate/out-of-window/manual-override
+  location     String?    // lokasi scan
+  createdAt    DateTime   @default(now())
+  
+  ticket       Ticket     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  session      Session?   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  device       Device?    @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  staff        Staff?     @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
+  
+  @@map("scans")
+  @@index([ticketId, sessionId, type])
+  @@index([timestamp])
+}
+
+enum ScanType { 
+  CHECKIN 
+  CHECKOUT 
+}
+
+enum ScanSource { 
+  QR 
+  MANUAL 
+}
